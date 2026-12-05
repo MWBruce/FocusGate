@@ -1,4 +1,5 @@
 import AppModules
+import FamilyControls
 import SwiftUI
 
 private enum FocusGateScheduleType: String, CaseIterable, Identifiable {
@@ -37,13 +38,31 @@ struct FocusGateScheduleEditor: View {
     @State private var durationMinutes: Int
     @State private var maximumMinutes: Int
     @State private var validationMessage: String?
+    @State private var selection: FamilyActivitySelection
+    @State private var options: FocusGateScheduleOptions
+    @State private var locationRegion: AppLocationRegion?
+    @State private var isActivityPickerPresented = false
+    @State private var isSaving = false
+    @State private var authorization: ScreenTimeAuthorizationModel
+    @State private var locationManager: AppLocationManager
+    @State private var notifications: AppNotificationsClient
     private let scheduleID: UUID
     private let isEditing: Bool
-    private let schedules: AppSchedulesModel
+    private let store: FocusGateStore
+    private let coordinator: FocusGateEnforcementCoordinator
     private let calendar: Calendar
 
-    init(schedule: AppSchedule?, schedules: AppSchedulesModel, calendar: Calendar = .current) {
-        self.schedules = schedules
+    init(
+        schedule: AppSchedule?,
+        store: FocusGateStore,
+        coordinator: FocusGateEnforcementCoordinator,
+        authorization: ScreenTimeAuthorizationModel,
+        locationManager: AppLocationManager,
+        notifications: AppNotificationsClient,
+        calendar: Calendar = .current
+    ) {
+        self.store = store
+        self.coordinator = coordinator
         self.calendar = calendar
         scheduleID = schedule?.id ?? UUID()
         isEditing = schedule != nil
@@ -96,6 +115,12 @@ struct FocusGateScheduleEditor: View {
         _cycles = State(initialValue: cycles)
         _durationMinutes = State(initialValue: durationMinutes)
         _maximumMinutes = State(initialValue: maximumMinutes)
+        _selection = State(initialValue: store.selection(for: scheduleID))
+        _options = State(initialValue: store.options(for: scheduleID))
+        _locationRegion = State(initialValue: store.locationRegion(for: scheduleID))
+        _authorization = State(initialValue: authorization)
+        _locationManager = State(initialValue: locationManager)
+        _notifications = State(initialValue: notifications)
     }
 
     var body: some View {
@@ -109,13 +134,110 @@ struct FocusGateScheduleEditor: View {
                     }
                 }
                 Toggle(FocusGateConstants.Schedules.RENDERED_ENABLED, isOn: $isEnabled)
+                    .tint(.green)
             }
 
             ruleFields
 
+            Section(FocusGateConstants.Schedules.RENDERED_APPS_HEADER) {
+                Text(selectionDescription)
+                    .foregroundStyle(selectionCount == 0 ? .secondary : .primary)
+                Button(FocusGateConstants.Schedules.RENDERED_SELECT_APPS) {
+                    Task {
+                        do {
+                            if !authorization.isApproved {
+                                try await authorization.requestIndividualAuthorization()
+                            }
+                            guard authorization.isApproved else {
+                                validationMessage = FocusGateConstants.Schedules.RENDERED_SCREEN_TIME_REQUIRED
+                                return
+                            }
+                            isActivityPickerPresented = true
+                        } catch {
+                            validationMessage = error.localizedDescription
+                        }
+                    }
+                }
+                if !authorization.isApproved {
+                    Button(FocusGateConstants.Schedules.RENDERED_REQUEST_SCREEN_TIME) {
+                        Task {
+                            do {
+                                try await authorization.requestIndividualAuthorization()
+                                validationMessage = nil
+                            } catch {
+                                validationMessage = error.localizedDescription
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section(FocusGateConstants.Schedules.RENDERED_NOTIFICATIONS_HEADER) {
+                Toggle(FocusGateConstants.Schedules.RENDERED_NOTIFY_ON_START, isOn: $options.notifyOnStart)
+                Toggle(FocusGateConstants.Schedules.RENDERED_NOTIFY_ON_END, isOn: $options.notifyOnEnd)
+                if options.notifyOnStart || options.notifyOnEnd,
+                   notifications.permission != .authorized,
+                   notifications.permission != .provisional,
+                   notifications.permission != .ephemeral {
+                    Button(FocusGateConstants.Notifications.RENDERED_REQUEST_PERMISSION) {
+                        Task {
+                            do {
+                                let allowed = try await notifications.requestPermission()
+                                if !allowed {
+                                    validationMessage = FocusGateConstants.Settings.RENDERED_NOTIFICATIONS_DISABLED
+                                }
+                            } catch {
+                                validationMessage = error.localizedDescription
+                            }
+                        }
+                    }
+                }
+            }
+
+            Section(FocusGateConstants.Schedules.RENDERED_LOCATION_TRIGGER) {
+                Toggle(FocusGateConstants.Schedules.RENDERED_LOCATION_TRIGGER, isOn: $options.locationUnlockEnabled)
+                Text(FocusGateConstants.Schedules.RENDERED_LOCATION_DETAIL)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                if options.locationUnlockEnabled {
+                    if locationRegion != nil {
+                        Label(FocusGateConstants.Schedules.RENDERED_LOCATION_READY, systemImage: "location.fill")
+                        Button(FocusGateConstants.Schedules.RENDERED_CANCEL, role: .destructive) {
+                            self.locationRegion = nil
+                        }
+                    } else {
+                        Button(FocusGateConstants.Schedules.RENDERED_SET_LOCATION) {
+                            if locationManager.authorization == .whenInUse || locationManager.authorization == .always {
+                                locationManager.requestCurrentLocation()
+                            } else {
+                                locationManager.requestWhenInUseAuthorization()
+                            }
+                        }
+                    }
+                    if let locationError = locationManager.errorMessage {
+                        Text(locationError)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+
             if let validationMessage {
                 Text(validationMessage)
                     .foregroundStyle(.red)
+            }
+        }
+        .sheet(isPresented: $isActivityPickerPresented) {
+            NavigationStack {
+                ScreenTimeActivityPicker(selection: $selection)
+                    .navigationTitle(FocusGateConstants.Schedules.RENDERED_SELECT_APPS)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button(FocusGateConstants.Schedules.RENDERED_SAVE) {
+                                isActivityPickerPresented = false
+                            }
+                        }
+                    }
             }
         }
         .navigationTitle(isEditing ? FocusGateConstants.Schedules.RENDERED_EDIT : FocusGateConstants.Schedules.RENDERED_NEW)
@@ -125,8 +247,43 @@ struct FocusGateScheduleEditor: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button(FocusGateConstants.Schedules.RENDERED_SAVE, action: save)
+                    .disabled(isSaving)
             }
         }
+        .onAppear {
+            authorization.refresh()
+            Task { await notifications.refreshPermission() }
+        }
+        .onChange(of: locationManager.authorization) { _, authorization in
+            switch authorization {
+            case .whenInUse, .always:
+                locationManager.requestCurrentLocation()
+            case .notDetermined, .denied, .restricted:
+                break
+            }
+        }
+        .onChange(of: locationManager.currentLocation) { _, location in
+            guard let location else { return }
+            locationRegion = AppLocationRegion(
+                id: scheduleID.uuidString,
+                latitude: location.coordinate.latitude,
+                longitude: location.coordinate.longitude,
+                radiusMeters: FocusGateConstants.Schedules.LOCATION_RADIUS_METERS
+            )
+        }
+        .onChange(of: locationManager.errorMessage) { _, message in
+            if let message { validationMessage = message }
+        }
+    }
+
+    private var selectionCount: Int {
+        selection.applicationTokens.count + selection.categoryTokens.count + selection.webDomainTokens.count
+    }
+
+    private var selectionDescription: String {
+        selectionCount == 0
+            ? FocusGateConstants.Schedules.RENDERED_NO_SELECTION
+            : String(format: FocusGateConstants.Schedules.RENDERED_SELECTION_COUNT_FORMAT, selectionCount)
     }
 
     @ViewBuilder
@@ -218,24 +375,163 @@ struct FocusGateScheduleEditor: View {
             return
         }
 
-        do {
-            try schedules.upsert(
-                AppSchedule(
-                    id: scheduleID,
-                    title: trimmedTitle,
-                    isEnabled: isEnabled,
-                    rule: rule
+        authorization.refresh()
+        guard !isEnabled || authorization.isApproved else {
+            validationMessage = FocusGateConstants.Schedules.RENDERED_SCREEN_TIME_REQUIRED
+            return
+        }
+        guard !isEnabled || selectionCount > 0 else {
+            validationMessage = FocusGateConstants.Schedules.RENDERED_SELECT_APPS
+            return
+        }
+        guard !options.locationUnlockEnabled || locationRegion != nil else {
+            validationMessage = FocusGateConstants.Schedules.RENDERED_LOCATION_REQUIRED
+            return
+        }
+
+        let schedule = AppSchedule(
+            id: scheduleID,
+            title: trimmedTitle,
+            isEnabled: isEnabled,
+            rule: rule
+        )
+        let previousSchedule = store.schedules?.schedules.first(where: { $0.id == scheduleID })
+        let previousSelection = store.selection(for: scheduleID)
+        let previousOptions = store.options(for: scheduleID)
+        let previousRegion = store.locationRegion(for: scheduleID)
+        let previousSessionEnd = store.activeUntil[scheduleID.uuidString]
+
+        isSaving = true
+        Task {
+            do {
+                try store.update(
+                    schedule,
+                    selection: selection,
+                    options: options,
+                    locationRegion: options.locationUnlockEnabled ? locationRegion : nil
                 )
-            )
-            dismiss()
-        } catch {
-            validationMessage = error.localizedDescription
+                if schedule.isEnabled {
+                    if supportsManualSession(schedule) {
+                        let end = try coordinator.startManualSession(schedule, selection: selection)
+                        do {
+                            try store.setSession(until: end, for: scheduleID)
+                        } catch {
+                            coordinator.endManualSession(for: scheduleID)
+                            throw error
+                        }
+                        scheduleSessionNotifications(for: schedule, endingAt: end)
+                    } else {
+                        try coordinator.activate(schedule, selection: selection)
+                        try store.setSession(until: nil, for: scheduleID)
+                    }
+                } else {
+                    coordinator.disable(scheduleID)
+                    try store.setSession(until: nil, for: scheduleID)
+                    cancelSessionNotifications(for: scheduleID)
+                }
+
+                if schedule.isEnabled, options.locationUnlockEnabled, let locationRegion {
+                    try await locationManager.monitor(locationRegion)
+                } else if let region = previousRegion ?? locationRegion {
+                    await locationManager.stopMonitoring(regionID: region.id)
+                }
+                dismiss()
+            } catch {
+                let saveError = error
+                coordinator.disable(scheduleID)
+                do {
+                    if let previousSchedule {
+                        try store.update(
+                            previousSchedule,
+                            selection: previousSelection,
+                            options: previousOptions,
+                            locationRegion: previousRegion
+                        )
+                        if previousSchedule.isEnabled {
+                            if supportsManualSession(previousSchedule),
+                               let previousSessionEnd,
+                               previousSessionEnd > .now {
+                                let end = try coordinator.startManualSession(
+                                    previousSchedule,
+                                    selection: previousSelection,
+                                    endingAt: previousSessionEnd
+                                )
+                                try store.setSession(until: end, for: scheduleID)
+                            } else {
+                                try coordinator.activate(previousSchedule, selection: previousSelection)
+                                try store.setSession(until: previousSessionEnd, for: scheduleID)
+                            }
+                        }
+                    } else {
+                        try store.remove(scheduleID)
+                    }
+                    if let previousRegion, previousOptions.locationUnlockEnabled {
+                        try await locationManager.monitor(previousRegion)
+                    } else if let locationRegion {
+                        await locationManager.stopMonitoring(regionID: locationRegion.id)
+                    }
+                    validationMessage = error.localizedDescription
+                } catch {
+                    validationMessage = String(
+                        format: FocusGateConstants.Schedules.RENDERED_ROLLBACK_ERROR_FORMAT,
+                        saveError.localizedDescription,
+                        error.localizedDescription
+                    )
+                }
+            }
+            isSaving = false
         }
     }
 
     private func scheduleTime(_ date: Date) -> ScheduleTime {
         let components = calendar.dateComponents([.hour, .minute], from: date)
         return ScheduleTime(hour: components.hour ?? 0, minute: components.minute ?? 0)
+    }
+
+    private func supportsManualSession(_ schedule: AppSchedule) -> Bool {
+        switch schedule.rule {
+        case .quickBlock, .pomodoro: true
+        default: false
+        }
+    }
+
+    private func scheduleSessionNotifications(for schedule: AppSchedule, endingAt end: Date) {
+        let identifier = FocusGateConstants.Notifications.SESSION_ID_PREFIX + "." + schedule.id.uuidString
+        notifications.cancel(identifier: identifier + ".start")
+        notifications.cancel(identifier: identifier + ".end")
+        guard options.notifyOnStart || options.notifyOnEnd else { return }
+
+        Task {
+            await notifications.refreshPermission()
+            guard notifications.permission == .authorized ||
+                    notifications.permission == .provisional ||
+                    notifications.permission == .ephemeral else { return }
+            do {
+                if options.notifyOnStart {
+                    try await notifications.notifyOnOpen(
+                        identifier: identifier + ".start",
+                        title: FocusGateConstants.Notifications.RENDERED_SESSION_STARTED_TITLE,
+                        body: FocusGateConstants.Notifications.RENDERED_SESSION_STARTED_BODY
+                    )
+                }
+                if options.notifyOnEnd {
+                    try await notifications.schedule(AppNotificationRequest(
+                        id: identifier + ".end",
+                        title: FocusGateConstants.Notifications.RENDERED_SESSION_ENDED_TITLE,
+                        body: FocusGateConstants.Notifications.RENDERED_SESSION_ENDED_BODY,
+                        trigger: .date(end)
+                    ))
+                }
+            } catch {
+                validationMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private func cancelSessionNotifications(for scheduleID: UUID) {
+        let identifier = FocusGateConstants.Notifications.SESSION_ID_PREFIX + "." + scheduleID.uuidString
+        notifications.cancel(identifier: identifier + ".start")
+        notifications.cancel(identifier: identifier + ".end")
     }
 
     private func combine(_ day: Date, with time: Date) -> Date {

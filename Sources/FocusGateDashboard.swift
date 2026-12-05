@@ -3,7 +3,15 @@ import SwiftUI
 
 struct FocusGateDashboard: View {
     let schedules: AppSchedulesModel
+    let store: FocusGateStore
+    let coordinator: FocusGateEnforcementCoordinator
+    let authorization: ScreenTimeAuthorizationModel
+    let locationManager: AppLocationManager
+    let notifications: AppNotificationsClient
+    let calendar: Calendar
     let onManageSchedules: () -> Void
+
+    @State private var isPresentingScheduleEditor = false
 
     private var enabledSchedules: [AppSchedule] {
         schedules.schedules.filter(\.isEnabled)
@@ -68,5 +76,29 @@ struct FocusGateDashboard: View {
             }
         }
         .navigationTitle(FocusGateConstants.Tabs.RENDERED_FOCUS_TITLE)
+        .safeAreaInset(edge: .bottom) {
+            Button(FocusGateConstants.Dashboard.RENDERED_CREATE_SESSION, systemImage: "plus") {
+                isPresentingScheduleEditor = true
+            }
+            .buttonStyle(FocusGatePrimaryButtonStyle())
+            .frame(maxWidth: .infinity)
+            .padding()
+            .accessibilityIdentifier("focusgate.dashboard.create")
+        }
+        .sheet(isPresented: $isPresentingScheduleEditor) {
+            NavigationStack {
+                FocusGateScheduleEditor(
+                    schedule: nil,
+                    store: store,
+                    coordinator: coordinator,
+                    authorization: authorization,
+                    locationManager: locationManager,
+                    notifications: notifications,
+                    calendar: calendar
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
+        }
     }
 }
