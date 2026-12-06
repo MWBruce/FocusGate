@@ -9,6 +9,7 @@ struct FocusGateDashboard: View {
     let locationManager: AppLocationManager
     let notifications: AppNotificationsClient
     let calendar: Calendar
+    let metrics: OnDeviceMetricsClient
     let onManageSchedules: () -> Void
 
     @State private var isPresentingScheduleEditor = false
@@ -94,6 +95,7 @@ struct FocusGateDashboard: View {
                     authorization: authorization,
                     locationManager: locationManager,
                     notifications: notifications,
+                    metrics: metrics,
                     calendar: calendar
                 )
                 .presentationDetents([.medium, .large])

@@ -36,6 +36,9 @@ final class FocusGateLaunchTests: XCTestCase {
 
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Permissions"].waitForExistence(timeout: 5))
+        let eventCount = app.staticTexts["focusgate.metrics.eventCount"]
+        XCTAssertTrue(eventCount.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(Int(eventCount.label.split(separator: " ").first ?? "") ?? 0, 0)
         XCTAssertTrue(app.buttons["Personalise"].exists)
     }
 }

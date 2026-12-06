@@ -12,6 +12,7 @@ struct FocusGateRootView: View {
     private let locationManager: AppLocationManager
     private let notifications: AppNotificationsClient
     private let onboarding: AppOnboardingModel
+    private let metrics: OnDeviceMetricsClient
 
     init(
         schedules: AppSchedulesModel,
@@ -21,7 +22,8 @@ struct FocusGateRootView: View {
         coordinator: FocusGateEnforcementCoordinator,
         locationManager: AppLocationManager,
         notifications: AppNotificationsClient,
-        onboarding: AppOnboardingModel
+        onboarding: AppOnboardingModel,
+        metrics: OnDeviceMetricsClient
     ) {
         self.schedules = schedules
         self.store = store
@@ -31,6 +33,7 @@ struct FocusGateRootView: View {
         self.locationManager = locationManager
         self.notifications = notifications
         self.onboarding = onboarding
+        self.metrics = metrics
     }
 
     private var calendar: Calendar {
@@ -52,7 +55,8 @@ struct FocusGateRootView: View {
                         authorization: authorization,
                         locationManager: locationManager,
                         notifications: notifications,
-                        calendar: calendar
+                        calendar: calendar,
+                        metrics: metrics
                     ) {
                         selectedTab = FocusGateConstants.Tabs.SESSIONS_ID
                     }
@@ -69,7 +73,8 @@ struct FocusGateRootView: View {
                         authorization: authorization,
                         locationManager: locationManager,
                         notifications: notifications,
-                        calendar: calendar
+                        calendar: calendar,
+                        metrics: metrics
                     )
                 },
                 AppTab(
@@ -91,7 +96,8 @@ struct FocusGateRootView: View {
                         locationManager: locationManager,
                         store: store,
                         coordinator: coordinator,
-                        onboarding: onboarding
+                        onboarding: onboarding,
+                        metrics: metrics
                     )
                 }
             ],

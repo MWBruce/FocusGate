@@ -10,7 +10,9 @@ The app includes persisted schedules and preferences, Screen Time selection
 and enforcement, a daily usage report, optional location triggers and
 notifications, and a persisted onboarding flow. FocusGate-specific screens and
 the Device Activity extensions live in this repository; reusable UI and
-services come from AppModulesLib.
+services come from AppModulesLib. A bounded set of app-open, schedule, and
+manual-session events is kept on-device only; it is never uploaded and is
+removed when local data is cleared.
 
 ## Build and install
 

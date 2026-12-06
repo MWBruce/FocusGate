@@ -9,6 +9,7 @@ private struct ScheduleEditorPresentation: Identifiable {
 
 @MainActor
 struct FocusGateSessionsView: View {
+    @Environment(ErrorPresenter.self) private var errors
     @State private var schedules: AppSchedulesModel
     @State private var store: FocusGateStore
     @State private var authorization: ScreenTimeAuthorizationModel
@@ -21,6 +22,7 @@ struct FocusGateSessionsView: View {
 
     private let coordinator: FocusGateEnforcementCoordinator
     private let calendar: Calendar
+    private let metrics: OnDeviceMetricsClient
 
     init(
         schedules: AppSchedulesModel,
@@ -29,7 +31,8 @@ struct FocusGateSessionsView: View {
         authorization: ScreenTimeAuthorizationModel,
         locationManager: AppLocationManager,
         notifications: AppNotificationsClient,
-        calendar: Calendar
+        calendar: Calendar,
+        metrics: OnDeviceMetricsClient
     ) {
         _schedules = State(initialValue: schedules)
         _store = State(initialValue: store)
@@ -38,6 +41,7 @@ struct FocusGateSessionsView: View {
         _notifications = State(initialValue: notifications)
         self.coordinator = coordinator
         self.calendar = calendar
+        self.metrics = metrics
     }
 
     private var enabledSchedules: [AppSchedule] {
@@ -115,6 +119,7 @@ struct FocusGateSessionsView: View {
                     authorization: authorization,
                     locationManager: locationManager,
                     notifications: notifications,
+                    metrics: metrics,
                     calendar: calendar
                 )
                 .presentationDetents([.medium, .large])
@@ -274,6 +279,12 @@ struct FocusGateSessionsView: View {
                 try store.setSession(until: nil, for: id)
             } catch {
                 showError(error)
+                continue
+            }
+            do {
+                try metrics.record(FocusGateConstants.Metrics.SESSION_COMPLETED)
+            } catch {
+                errors.show(error, title: FocusGateConstants.Metrics.RENDERED_ERROR_TITLE)
             }
         }
     }

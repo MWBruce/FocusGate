@@ -23,6 +23,7 @@ enum FocusGateConstants {
         static let SCHEDULE_OPTIONS_KEY = FocusGateExtensionConstants.OPTIONS_KEY
         static let LOCATION_REGIONS_KEY = FocusGateExtensionConstants.LOCATION_REGIONS_KEY
         static let ACTIVE_UNTIL_KEY = "focusgate.sessions.active-until.v1"
+        static let METRICS_KEY = "focusgate.metrics.events.v1"
     }
 
     enum Dashboard {
@@ -169,6 +170,19 @@ enum FocusGateConstants {
         static let RENDERED_SESSION_ENDED_BODY = "Your focus session is complete."
         static let RENDERED_ERROR_FORMAT = "Notification error: %@"
         static let SESSION_ID_PREFIX = "focusgate.session"
+    }
+
+    enum Metrics {
+        static let APP_OPENED = "app.opened"
+        static let SCHEDULE_SAVED = "schedule.saved"
+        static let SESSION_STARTED = "session.started"
+        static let SESSION_COMPLETED = "session.completed"
+        static let EVENT_ACTION = "action"
+        static let EVENT_ENABLED = "enabled"
+        static let EVENT_KIND = "kind"
+        static let RENDERED_SETTINGS_HEADER = "On-device activity"
+        static let RENDERED_EVENT_COUNT_FORMAT = "%d activity events stored on this device"
+        static let RENDERED_ERROR_TITLE = "Could not save on-device activity"
     }
 
     enum Onboarding {

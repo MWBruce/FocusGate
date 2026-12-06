@@ -25,6 +25,7 @@ private enum FocusGateScheduleType: String, CaseIterable, Identifiable {
 @MainActor
 struct FocusGateScheduleEditor: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(ErrorPresenter.self) private var errors
     @State private var title: String
     @State private var type: FocusGateScheduleType
     @State private var isEnabled: Bool
@@ -51,6 +52,7 @@ struct FocusGateScheduleEditor: View {
     private let store: FocusGateStore
     private let coordinator: FocusGateEnforcementCoordinator
     private let calendar: Calendar
+    private let metrics: OnDeviceMetricsClient
 
     init(
         schedule: AppSchedule?,
@@ -59,11 +61,13 @@ struct FocusGateScheduleEditor: View {
         authorization: ScreenTimeAuthorizationModel,
         locationManager: AppLocationManager,
         notifications: AppNotificationsClient,
+        metrics: OnDeviceMetricsClient,
         calendar: Calendar = .current
     ) {
         self.store = store
         self.coordinator = coordinator
         self.calendar = calendar
+        self.metrics = metrics
         scheduleID = schedule?.id ?? UUID()
         isEditing = schedule != nil
 
@@ -435,6 +439,20 @@ struct FocusGateScheduleEditor: View {
                 } else if let region = previousRegion ?? locationRegion {
                     await locationManager.stopMonitoring(regionID: region.id)
                 }
+                recordMetric(
+                    FocusGateConstants.Metrics.SCHEDULE_SAVED,
+                    attributes: [
+                        FocusGateConstants.Metrics.EVENT_ACTION: isEditing ? "updated" : "created",
+                        FocusGateConstants.Metrics.EVENT_ENABLED: String(schedule.isEnabled),
+                        FocusGateConstants.Metrics.EVENT_KIND: metricKind(for: rule)
+                    ]
+                )
+                if schedule.isEnabled, supportsManualSession(schedule) {
+                    recordMetric(
+                        FocusGateConstants.Metrics.SESSION_STARTED,
+                        attributes: [FocusGateConstants.Metrics.EVENT_KIND: metricKind(for: rule)]
+                    )
+                }
                 dismiss()
             } catch {
                 let saveError = error
@@ -492,6 +510,24 @@ struct FocusGateScheduleEditor: View {
         switch schedule.rule {
         case .quickBlock, .pomodoro: true
         default: false
+        }
+    }
+
+    private func metricKind(for rule: AppScheduleRule) -> String {
+        switch rule {
+        case .recurring: "recurring"
+        case .oneTime: "one_time"
+        case .pomodoro: "pomodoro"
+        case .quickBlock: "quick_block"
+        case .maximumAppUse: "maximum_app_use"
+        }
+    }
+
+    private func recordMetric(_ name: String, attributes: [String: String] = [:]) {
+        do {
+            try metrics.record(name, attributes: attributes)
+        } catch {
+            errors.show(error, title: FocusGateConstants.Metrics.RENDERED_ERROR_TITLE)
         }
     }
 

@@ -7,6 +7,7 @@ struct FocusGateSettingsView: View {
     @State private var authorization: ScreenTimeAuthorizationModel
     @State private var notifications: AppNotificationsClient
     @State private var locationManager: AppLocationManager
+    @State private var metrics: OnDeviceMetricsClient
     @State private var errorMessage: String?
 
     private let store: FocusGateStore
@@ -20,12 +21,14 @@ struct FocusGateSettingsView: View {
         locationManager: AppLocationManager,
         store: FocusGateStore,
         coordinator: FocusGateEnforcementCoordinator,
-        onboarding: AppOnboardingModel
+        onboarding: AppOnboardingModel,
+        metrics: OnDeviceMetricsClient
     ) {
         _settings = State(initialValue: settings)
         _authorization = State(initialValue: authorization)
         _notifications = State(initialValue: notifications)
         _locationManager = State(initialValue: locationManager)
+        _metrics = State(initialValue: metrics)
         self.store = store
         self.coordinator = coordinator
         self.onboarding = onboarding
@@ -90,6 +93,15 @@ struct FocusGateSettingsView: View {
                 }
             }
 
+            Section(FocusGateConstants.Metrics.RENDERED_SETTINGS_HEADER) {
+                Text(String(
+                    format: FocusGateConstants.Metrics.RENDERED_EVENT_COUNT_FORMAT,
+                    metrics.events.count
+                ))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("focusgate.metrics.eventCount")
+            }
+
             if let errorMessage {
                 Section {
                     Text(errorMessage)
@@ -129,6 +141,7 @@ struct FocusGateSettingsView: View {
                 try store.clearLocalData()
                 settings.clearPersistedPreferences()
                 try onboarding.reset()
+                try metrics.clear()
                 errorMessage = nil
             } catch {
                 showError(error)
